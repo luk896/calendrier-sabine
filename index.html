@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calendrier Sabine - Expert</title>
+    
+    <script src='https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.js'></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; max-width: 1100px; margin: 20px auto; padding: 20px; background-color: #f8f9fa; color: #333; }
+        h1 { color: #2c3e50; }
+        
+        #calendar { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+
+        .legende { display: flex; justify-content: center; gap: 20px; margin-bottom: 20px; padding: 10px; background: white; border-radius: 8px; }
+        .legende-item { display: flex; align-items: center; font-size: 14px; font-weight: bold; }
+        .pastille { width: 15px; height: 15px; border-radius: 3px; margin-right: 8px; }
+
+        .modal { display: none; position: fixed; z-index: 1000; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); }
+        .contenu-modal { background: white; margin: 10% auto; padding: 25px; border-radius: 12px; width: 90%; max-width: 450px; text-align: left; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+        
+        .champ { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; color: #555; }
+        input[type="text"], input[type="date"], input[type="time"] { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
+        .ligne-horaire { display: flex; gap: 10px; }
+        .case-a-cocher { display: flex; align-items: center; gap: 10px; margin-top: 10px; cursor: pointer; }
+
+        .boutons-box { margin-top: 25px; display: flex; justify-content: space-between; }
+        button { padding: 10px 20px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; }
+        .btn-valider { background: #28a745; color: white; }
+        .btn-annuler { background: #6c757d; color: white; }
+        .btn-supprimer { background: #dc3545; color: white; }
+
+        .fc-event { border: none !important; padding: 3px; font-size: 12px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <h1>Notre Calendrier Partagé 📅</h1>
+
+    <div class="legende">
+        <div class="legende-item"><div class="pastille" style="background:#007bff"></div> Individuel</div>
+        <div class="legende-item"><div class="pastille" style="background:#fd7e14"></div> Accompagné</div>
+        <div class="legende-item"><div class="pastille" style="background:#28a745"></div> Famille</div>
+    </div>
+
+    <div id="calendar"></div>
+
+    <div id="modalAjout" class="modal">
+        <div class="contenu-modal">
+            <h3 id="titreDate">Ajouter une présence</h3>
+            <div class="champ">
+                <label>Prénom / Nom :</label>
+                <input type="text" id="addNom" placeholder="Ex: Romain">
+            </div>
+            <div class="champ">
+                <label>Date de fin (le dernier jour inclus) :</label>
+                <input type="date" id="addDateFin">
+            </div>
+            <div class="ligne-horaire">
+                <div class="champ">
+                    <label>Arrivée :</label>
+                    <input type="time" id="addArrivee" value="09:00">
+                </div>
+                <div class="champ">
+                    <label>Départ :</label>
+                    <input type="time" id="addDepart" value="18:00">
+                </div>
+            </div>
+            <div class="champ">
+                <label>Commentaire :</label>
+                <input type="text" id="addCommentaire">
+            </div>
+            <label class="case-a-cocher">
+                <input type="checkbox" id="checkFamille"> 👪 C'est une réservation Famille
+            </label>
+            <label class="case-a-cocher">
+                <input type="checkbox" id="checkAccompagne"> 🤝 Je souhaite être accompagné
+            </label>
+            
+            <div class="boutons-box">
+                <button class="btn-annuler" onclick="fermerModale('modalAjout')">Annuler</button>
+                <button class="btn-valider" id="btnEnregistrer">Enregistrer</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modalDetail" class="modal">
+        <div class="contenu-modal">
+            <h3 id="detNom">Détails</h3>
+            <p>📅 <b>Période :</b> <span id="detDates"></span></p>
+            <p>🕒 <b>Horaires :</b> <span id="detHeures"></span></p>
+            <p>💬 <b>Note :</b> <br><i id="detCom"></i></p>
+            <p id="detStatut" style="font-weight: bold; color: #fd7e14;"></p>
+            
+            <div class="boutons-box">
+                <button class="btn-annuler" onclick="fermerModale('modalDetail')">Fermer</button>
+                <button class="btn-supprimer" id="btnSuppr">Supprimer</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyB81xSXRmN3BJSde-jEz0lCxC-fUMSSlXo",
+            authDomain: "calendrier-sabine.firebaseapp.com",
+            projectId: "calendrier-sabine",
+            storageBucket: "calendrier-sabine.firebasestorage.app",
+            messagingSenderId: "59565398689",
+            appId: "1:59565398689:web:a3f82c2dbf387e8f3a6ee0"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+
+        let dateSelectionnee = "";
+        let idDocActuel = null;
+
+        window.fermerModale = (id) => document.getElementById(id).style.display = "none";
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const calendarEl = document.getElementById('calendar');
+            const calendar = new FullCalendar.Calendar(calendarEl, {
+                initialView: 'dayGridMonth',
+                locale: 'fr',
+                headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,listWeek' },
+                buttonText: { today: "Aujourd'hui", month: 'Mois', list: 'Planning' },
+                
+                dateClick: function(info) {
+                    dateSelectionnee = info.dateStr;
+                    document.getElementById('titreDate').innerText = "Arrivée le " + new Date(info.date).toLocaleDateString('fr-FR');
+                    document.getElementById('addDateFin').value = info.dateStr;
+                    document.getElementById('modalAjout').style.display = "block";
+                },
+
+                eventClick: function(info) {
+                    const d = info.event.extendedProps;
+                    idDocActuel = d.idDoc;
+                    document.getElementById('detNom').innerText = d.nom;
+                    document.getElementById('detDates').innerText = "Du " + d.dateDebut + " au " + d.dateFin;
+                    document.getElementById('detHeures').innerText = d.arrivee + " à " + d.depart;
+                    document.getElementById('detCom').innerText = d.commentaire || "Aucun";
+                    document.getElementById('detStatut').innerText = d.accompagne ? "🤝 Souhaite être accompagné" : "";
+                    document.getElementById('modalDetail').style.display = "block";
+                }
+            });
+            calendar.render();
+
+            document.getElementById('btnEnregistrer').onclick = async () => {
+                const nom = document.getElementById('addNom').value;
+                if(!nom) return alert("Nom requis");
+
+                await addDoc(collection(db, "presences"), {
+                    nom: nom,
+                    dateDebut: dateSelectionnee,
+                    dateFin: document.getElementById('addDateFin').value,
+                    arrivee: document.getElementById('addArrivee').value,
+                    depart: document.getElementById('addDepart').value,
+                    commentaire: document.getElementById('addCommentaire').value,
+                    estFamille: document.getElementById('checkFamille').checked,
+                    accompagne: document.getElementById('checkAccompagne').checked
+                });
+
+                fermerModale('modalAjout');
+                document.getElementById('addNom').value = "";
+                document.getElementById('checkFamille').checked = false;
+                document.getElementById('checkAccompagne').checked = false;
+            };
+
+            document.getElementById('btnSuppr').onclick = async () => {
+                if(confirm("Supprimer ?")) {
+                    await deleteDoc(doc(db, "presences", idDocActuel));
+                    fermerModale('modalDetail');
+                }
+            };
+
+            onSnapshot(collection(db, "presences"), (snap) => {
+                calendar.removeAllEvents();
+                snap.forEach((doc) => {
+                    const data = doc.data();
+                    
+                    let couleur = "#007bff"; 
+                    if (data.estFamille) couleur = "#28a745"; 
+                    else if (data.accompagne) couleur = "#fd7e14"; 
+
+                    let titre = `${data.nom} (${data.arrivee}-${data.depart})`;
+
+                    // --- LA CORRECTION EST ICI ---
+                    // On crée un objet Date à partir de la date de fin, puis on ajoute +1 jour
+                    let dateFinAjustee = new Date(data.dateFin);
+                    dateFinAjustee.setDate(dateFinAjustee.getDate() + 1);
+                    const dateFinISO = dateFinAjustee.toISOString().split('T')[0];
+
+                    calendar.addEvent({
+                        title: titre,
+                        start: data.dateDebut,
+                        end: dateFinISO, // Utilisation de la date ajustée
+                        allDay: true,
+                        backgroundColor: couleur,
+                        extendedProps: { 
+                            idDoc: doc.id, ...data 
+                        }
+                    });
+                });
+            });
+        });
+    </script>
+</body>
+</html>
